@@ -6,7 +6,9 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, ReplyIcon, SquareIcon, Volume2Icon } from "lucide-react";
+import { toggleSpeech, useSpeechPhase } from "~/lib/kokoro/kokoroSpeech";
+import { Spinner } from "../ui/spinner";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -239,6 +241,9 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {!message.streaming && message.text.trim() ? (
+        <AssistantSpeakButton message={message} />
+      ) : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -296,6 +301,36 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
       }
     >
       <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+function AssistantSpeakButton({ message }: { message: ChatMessage }) {
+  const gt = useGT();
+  const phase = useSpeechPhase(message.id);
+  const label = phase === "idle" ? gt`Read aloud` : gt`Stop reading`;
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => toggleSpeech(message.id, message.text)}
+          aria-label={label}
+          aria-pressed={phase !== "idle"}
+        />
+      }
+      label={label}
+    >
+      {phase === "loading" ? (
+        <Spinner size="xs" />
+      ) : phase === "playing" ? (
+        <SquareIcon className="size-3" />
+      ) : (
+        <Volume2Icon className="size-3" />
+      )}
     </SharedTooltipTrigger>
   );
 }

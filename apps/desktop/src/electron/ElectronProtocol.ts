@@ -76,6 +76,8 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
     "'wasm-unsafe-eval'",
     ...(clerkOrigin ? [clerkOrigin] : []),
     "https://challenges.cloudflare.com",
+    // transformers.js (Kokoro voiceover) loads the onnxruntime-web glue module from jsDelivr.
+    "https://cdn.jsdelivr.net",
   ];
 
   // User-configured environment origins are unknown here, so allow supported network schemes.
