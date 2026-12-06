@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -551,6 +552,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Stream.changes,
       Stream.runForEach((label) =>
         follow(label).pipe(
+          // A failed save retries and never ends the stream, so later renames still apply.
+          Effect.retry({ schedule: Schedule.exponential("1 second"), times: 3 }),
           Effect.flatMap((updated) =>
             Option.isNone(updated)
               ? Effect.void
@@ -559,6 +562,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                     live ? Ref.set(currentEntry, updated.value) : Effect.void,
                   ),
                 ),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("Could not save the environment's new name.", {
+              ...safeErrorLogAttributes(error),
+            }),
           ),
         ),
       ),
