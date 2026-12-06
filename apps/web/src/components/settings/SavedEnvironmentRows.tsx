@@ -489,9 +489,7 @@ export function SavedBackendListRow({
         target={{
           environmentId,
           label: environment.label,
-          serverLabel: environment.entry.target.serverLabel,
           serverConfig: isConnected ? environment.serverConfig : null,
-          allowNickname: true,
         }}
       />
     </EnvironmentRow>

@@ -1283,13 +1283,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       target={{
         environmentId: accessEnvironment.environmentId,
         label: accessEnvironment.label,
-        serverLabel: accessEnvironment.entry.target.serverLabel,
         serverConfig:
           accessEnvironment.connection.phase === "connected" ? accessServerConfig : null,
-        // This device does not save the environments it hosts, so they show the server's name.
-        allowNickname:
-          accessEnvironment.entry.target._tag !== "PrimaryConnectionTarget" &&
-          !isDesktopLocalConnectionTarget(accessEnvironment.entry.target),
       }}
     />
   ) : null;

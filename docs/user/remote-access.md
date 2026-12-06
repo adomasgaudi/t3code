@@ -12,7 +12,7 @@ T3 Connect links your host to your other devices without router port-forwarding.
 
 ### Name your environments
 
-Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Environments**, run `t3 environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Connected devices update right away. Choose **This device only** to give it a nickname that only this device shows.
+Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Environments**, run `t3 environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Every device shows the new name right away.
 
 ### Approve new devices
 

@@ -73,74 +73,34 @@ export function routeEntry(
   return entryWithRoutes(entry, [route]);
 }
 
-function targetWithLabel(
-  target: ConnectionTarget,
-  label: string,
-  serverLabel = target.serverLabel,
-): ConnectionTarget {
-  const labels = serverLabel === undefined ? { label } : { label, serverLabel };
+function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTarget {
   switch (target._tag) {
     case "PrimaryConnectionTarget":
-      return new PrimaryConnectionTarget({ ...target, ...labels });
+      return new PrimaryConnectionTarget({ ...target, label });
     case "BearerConnectionTarget":
-      return new BearerConnectionTarget({ ...target, ...labels });
+      return new BearerConnectionTarget({ ...target, label });
     case "RelayConnectionTarget":
-      return new RelayConnectionTarget({ ...target, ...labels });
+      return new RelayConnectionTarget({ ...target, label });
     case "SshConnectionTarget":
-      return new SshConnectionTarget({ ...target, ...labels });
+      return new SshConnectionTarget({ ...target, label });
   }
 }
 
-export interface EnvironmentLabels {
-  readonly label: string;
-  readonly serverLabel: string | undefined;
-}
-
-/**
- * The labels after the server reports its name. A label that differs from the last reported name
- * is a nickname and stays; any other label follows the server.
- */
-export function labelsFollowingServer(
-  entry: ConnectionCatalogEntry,
-  reported: string,
-  /** For an entry saved before servers reported names: the name this device last cached. */
-  cachedServerLabel?: string,
-): EnvironmentLabels {
-  const { label, serverLabel } = entry.target;
-  // Saved before servers reported names. T3 Connect then set the label of every environment it
-  // reached and blocked local renames, so only a label on a direct-only environment can be a
-  // nickname, and only one that differs from the server's name when this device last saw it.
-  const follows =
-    serverLabel === undefined
-      ? hasRelayRoute(entry) || label === cachedServerLabel
-      : label === serverLabel;
-  return { label: follows ? reported : label, serverLabel: reported };
-}
-
-export function entryWithLabels(
-  entry: ConnectionCatalogEntry,
-  labels: EnvironmentLabels,
-): ConnectionCatalogEntry {
-  const routes = routesWithLabels(connectionRoutes(entry), labels);
-  return routes === null ? entry : entryWithRoutes(entry, routes);
-}
-
-/** Every route of an environment carries the same labels; null when they already do. */
-export function routesWithLabels(
+/** Every route of an environment shows the name its server reports; null when all already do. */
+export function routesWithLabel(
   routes: ReadonlyArray<ConnectionRoute>,
-  labels: EnvironmentLabels,
+  label: string,
 ): ReadonlyArray<ConnectionRoute> | null {
-  if (
-    routes.every(
-      ({ target }) => target.label === labels.label && target.serverLabel === labels.serverLabel,
-    )
-  ) {
-    return null;
-  }
-  return routes.map((route) => ({
-    ...route,
-    target: targetWithLabel(route.target, labels.label, labels.serverLabel),
-  }));
+  if (routes.every(({ target }) => target.label === label)) return null;
+  return routes.map((route) => ({ ...route, target: targetWithLabel(route.target, label) }));
+}
+
+export function entryWithLabel(
+  entry: ConnectionCatalogEntry,
+  label: string,
+): ConnectionCatalogEntry {
+  const routes = routesWithLabel(connectionRoutes(entry), label);
+  return routes === null ? entry : entryWithRoutes(entry, routes);
 }
 
 export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
@@ -396,9 +356,6 @@ export function mergeLearnedRoutes(input: {
       target: new BearerConnectionTarget({
         environmentId: entry.target.environmentId,
         label: entry.target.label,
-        ...(entry.target.serverLabel === undefined
-          ? {}
-          : { serverLabel: entry.target.serverLabel }),
         connectionId,
       }),
       profile: Option.some(
