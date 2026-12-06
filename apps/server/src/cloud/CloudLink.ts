@@ -51,6 +51,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
@@ -1716,6 +1717,37 @@ const make = Effect.gen(function* () {
       releaseManagedTunnelOnShutdown,
     });
   }
+
+  // T3 Connect lists linked environments by the label of their last link proof, so a rename is
+  // sent when it happens and once at startup, in case it happened while the server was stopped.
+  const pushEnvironmentLabel = Effect.fn("CloudLink.pushEnvironmentLabel")(function* (
+    label: string,
+  ) {
+    const connection = yield* readRelayConnection.pipe(withSecrets);
+    if (connection === null || Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED))) return;
+    const environmentId = yield* environment.getEnvironmentId;
+    const client = yield* makeRelayEnvironmentClient(connection);
+    yield* client.server
+      .updateEnvironmentLabel({ params: { environmentId }, payload: { label } })
+      .pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.timeout("10 seconds"),
+      );
+  });
+  const settingsChanges = yield* serverSettings.subscribeChanges;
+  yield* Stream.concat(Stream.succeed(undefined), settingsChanges).pipe(
+    Stream.mapEffect(() => environment.getDescriptor),
+    Stream.map((descriptor) => descriptor.label),
+    Stream.changes,
+    Stream.runForEach((label) =>
+      pushEnvironmentLabel(label).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logInfo("Could not send the environment name to T3 Connect.", { cause }),
+        ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
 
   return CloudLink.of({
     linkProof,

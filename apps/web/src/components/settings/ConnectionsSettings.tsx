@@ -3,7 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, PencilIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -48,6 +48,7 @@ import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
+import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
@@ -80,7 +81,7 @@ import {
 } from "../ui/alert-dialog";
 import { Spinner } from "../ui/spinner";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -283,6 +284,7 @@ function ConnectionsSettingsContent({
   });
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const accessEnvironment = useEnvironment(accessEnvironmentId);
+  const [renameOpen, setRenameOpen] = useState(false);
   // Desktop network, Tailscale, and WSL controls change the backend this app spawned.
   const isPrimaryAccess =
     accessEnvironmentId !== null && accessEnvironmentId === primaryEnvironmentId;
@@ -1274,6 +1276,23 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   );
 
   const accessServerConfig = accessEnvironment?.serverConfig ?? null;
+  const renameDialog = accessEnvironment ? (
+    <RenameEnvironmentDialog
+      open={renameOpen}
+      onOpenChange={setRenameOpen}
+      target={{
+        environmentId: accessEnvironment.environmentId,
+        label: accessEnvironment.label,
+        serverLabel: accessEnvironment.entry.target.serverLabel,
+        serverConfig:
+          accessEnvironment.connection.phase === "connected" ? accessServerConfig : null,
+        // This device does not save the environments it hosts, so they show the server's name.
+        allowNickname:
+          accessEnvironment.entry.target._tag !== "PrimaryConnectionTarget" &&
+          !isDesktopLocalConnectionTarget(accessEnvironment.entry.target),
+      }}
+    />
+  ) : null;
   const accessPolicy = accessServerConfig?.managedPolicy;
   const previewTunnelDenial =
     managedCapabilityDenial(accessPolicy, "previewTunnel", m) ??
@@ -1283,6 +1302,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
+      {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
           <SettingsSection
@@ -1320,6 +1340,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       environmentId={accessEnvironmentId}
                       serverConfig={accessServerConfig}
                     />
+                    <MenuItem onClick={() => setRenameOpen(true)}>
+                      <PencilIcon />
+                      <T>Rename…</T>
+                    </MenuItem>
                   </MenuPopup>
                 </Menu>
               ) : null

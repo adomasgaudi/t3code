@@ -73,17 +73,74 @@ export function routeEntry(
   return entryWithRoutes(entry, [route]);
 }
 
-export function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTarget {
+function targetWithLabel(
+  target: ConnectionTarget,
+  label: string,
+  serverLabel = target.serverLabel,
+): ConnectionTarget {
+  const labels = serverLabel === undefined ? { label } : { label, serverLabel };
   switch (target._tag) {
     case "PrimaryConnectionTarget":
-      return new PrimaryConnectionTarget({ ...target, label });
+      return new PrimaryConnectionTarget({ ...target, ...labels });
     case "BearerConnectionTarget":
-      return new BearerConnectionTarget({ ...target, label });
+      return new BearerConnectionTarget({ ...target, ...labels });
     case "RelayConnectionTarget":
-      return new RelayConnectionTarget({ ...target, label });
+      return new RelayConnectionTarget({ ...target, ...labels });
     case "SshConnectionTarget":
-      return new SshConnectionTarget({ ...target, label });
+      return new SshConnectionTarget({ ...target, ...labels });
   }
+}
+
+export interface EnvironmentLabels {
+  readonly label: string;
+  readonly serverLabel: string | undefined;
+}
+
+/**
+ * The labels after the server reports its name. A label that differs from the last reported name
+ * is a nickname and stays; any other label follows the server.
+ */
+export function labelsFollowingServer(
+  entry: ConnectionCatalogEntry,
+  reported: string,
+): EnvironmentLabels {
+  const { label, serverLabel } = entry.target;
+  if (serverLabel !== undefined) {
+    return { label: label === serverLabel ? reported : label, serverLabel: reported };
+  }
+  // Saved before servers reported names. T3 Connect then set the label of every environment it
+  // reached and blocked local renames, so only a label on a direct-only environment can be a
+  // nickname. The registry records `serverLabel` once the server reports its name live.
+  return {
+    label: hasRelayRoute(entry) || label === reported ? reported : label,
+    serverLabel: undefined,
+  };
+}
+
+export function entryWithLabels(
+  entry: ConnectionCatalogEntry,
+  labels: EnvironmentLabels,
+): ConnectionCatalogEntry {
+  const routes = routesWithLabels(connectionRoutes(entry), labels);
+  return routes === null ? entry : entryWithRoutes(entry, routes);
+}
+
+/** Every route of an environment carries the same labels; null when they already do. */
+export function routesWithLabels(
+  routes: ReadonlyArray<ConnectionRoute>,
+  labels: EnvironmentLabels,
+): ReadonlyArray<ConnectionRoute> | null {
+  if (
+    routes.every(
+      ({ target }) => target.label === labels.label && target.serverLabel === labels.serverLabel,
+    )
+  ) {
+    return null;
+  }
+  return routes.map((route) => ({
+    ...route,
+    target: targetWithLabel(route.target, labels.label, labels.serverLabel),
+  }));
 }
 
 export function routeHttpBaseUrl(route: ConnectionRoute): string | null {

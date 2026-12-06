@@ -1213,6 +1213,12 @@ export const RelayEnvironmentLinkPreferencesRequest = Schema.Struct({
 export type RelayEnvironmentLinkPreferencesRequest =
   typeof RelayEnvironmentLinkPreferencesRequest.Type;
 
+/** The name an environment gives itself, which T3 Connect shows its linked users. */
+export const RelayEnvironmentLabelRequest = Schema.Struct({
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export type RelayEnvironmentLabelRequest = typeof RelayEnvironmentLabelRequest.Type;
+
 export const RelayWakeHeldHooksResponse = Schema.Struct({
   pending: Schema.Boolean,
 });
@@ -1263,6 +1269,12 @@ const RelayServerGroup = HttpApiGroup.make("server")
         error: RelayAuthAndInternalErrors,
       },
     ).annotate(OpenApi.Summary, "Update an environment's link preferences"),
+    HttpApiEndpoint.post("updateEnvironmentLabel", "/v1/environments/:environmentId/label", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: RelayEnvironmentLabelRequest,
+      success: RelayOkResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Rename an environment for its linked users"),
     HttpApiEndpoint.post(
       "updateLiveActivityPreference",
       "/v1/environments/:environmentId/live-activity-preference",

@@ -3,12 +3,19 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  ENVIRONMENT_NAME_MAX_LENGTH,
+  type EnvironmentId,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { m } from "~/i18n/messages";
+import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import {
@@ -22,46 +29,97 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Radio, RadioGroup } from "../ui/radio-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+
+type RenameScope = "everywhere" | "device";
+
+interface RenameEnvironmentTarget {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** The name the server last reported; the label is a nickname while it differs. */
+  readonly serverLabel: string | undefined;
+  readonly serverConfig: Pick<ServerConfig, "environment"> | null;
+  /** False for an environment this device does not save, which always shows the server's name. */
+  readonly allowNickname: boolean;
+}
 
 // The popup unmounts when closed, so each open starts from the current label.
 function RenameEnvironmentForm({
-  environmentId,
-  label: currentLabel,
+  target,
   onSaveStart,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
+  readonly target: RenameEnvironmentTarget;
   readonly onSaveStart: () => () => void;
 }) {
   const gt = useGT();
-  const [label, setLabel] = useState(currentLabel);
+  const { environmentId, serverLabel, serverConfig, allowNickname } = target;
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const everywhereBlocked =
+    serverConfig === null
+      ? gt`Connect to this environment to rename it on every device.`
+      : serverConfig.environment.capabilities.environmentName !== true
+        ? gt`Update T3 Code on this environment to rename it on every device.`
+        : !canWriteSettings
+          ? gt`Your session on this environment cannot change its settings.`
+          : null;
+  const [scope, setScope] = useState<RenameScope>(
+    everywhereBlocked === null || !allowNickname ? "everywhere" : "device",
+  );
+  const [label, setLabel] = useState(target.label);
   const [saving, setSaving] = useState(false);
   const setEnvironmentLabel = useAtomCommand(environmentCatalog.setLabel);
-  const canSave = !saving && label.trim() !== "";
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const hasNickname = serverLabel !== undefined && target.label !== serverLabel;
+  const trimmed = label.trim();
+  const canSave =
+    !saving &&
+    trimmed.length <= ENVIRONMENT_NAME_MAX_LENGTH &&
+    (scope === "everywhere" ? everywhereBlocked === null : trimmed !== "" || hasNickname);
+
+  const failed = (description: string) =>
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt`Could not rename environment`,
+        description,
+      }),
+    );
+
+  const saveNickname = async (nickname: string | null) => {
+    const result = await setEnvironmentLabel({ environmentId, label: nickname });
+    if (result._tag === "Success") return true;
+    if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      failed(
+        error instanceof Error
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`The label was not saved.`,
+      );
+    }
+    return false;
+  };
 
   const save = async () => {
     if (!canSave) return;
     const onDone = onSaveStart();
     setSaving(true);
-    const result = await setEnvironmentLabel({ environmentId, label });
-    setSaving(false);
-    if (result._tag === "Success") {
-      onDone();
-      return;
+    let saved: boolean;
+    if (scope === "everywhere") {
+      // An empty name gives the environment its machine's name. A failure shows its own toast.
+      saved = await new Promise<boolean>((resolve) =>
+        updateSettings(
+          { environmentName: trimmed },
+          { onSaved: () => resolve(true), onFailed: () => resolve(false) },
+        ),
+      );
+      // Drop this device's nickname so the new name shows here too.
+      if (saved && allowNickname && hasNickname) saved = await saveNickname(null);
+    } else {
+      saved = await saveNickname(trimmed === "" ? null : trimmed);
     }
-    if (isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not rename environment`,
-        description:
-          error instanceof Error
-            ? (thrownErrorMessage(error, m) ?? error.message)
-            : gt`The label was not saved.`,
-      }),
-    );
+    setSaving(false);
+    if (saved) onDone();
   };
 
   return (
@@ -78,18 +136,45 @@ function RenameEnvironmentForm({
         </DialogTitle>
       </DialogHeader>
       <DialogPanel>
-        <div className="grid gap-1.5">
-          <Label htmlFor="environment-label">
-            <T>Label</T>
-          </Label>
-          <Input
-            id="environment-label"
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            disabled={saving}
-            required
-            autoFocus
-          />
+        <div className="grid gap-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor="environment-label">
+              <T>Name</T>
+            </Label>
+            <Input
+              id="environment-label"
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              placeholder={
+                scope === "everywhere"
+                  ? gt`Machine name`
+                  : (serverLabel ?? gt({ context: "noun, environment name field" })`Label`)
+              }
+              maxLength={ENVIRONMENT_NAME_MAX_LENGTH}
+              disabled={saving}
+              autoFocus
+            />
+          </div>
+          {allowNickname ? (
+            <RadioGroup
+              value={scope}
+              onValueChange={(value) => setScope(value as RenameScope)}
+              aria-label={gt`Where the name applies`}
+              disabled={saving}
+            >
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <Radio value="everywhere" disabled={everywhereBlocked !== null} />
+                <T>All devices</T>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <Radio value="device" />
+                <T>This device only</T>
+              </label>
+            </RadioGroup>
+          ) : null}
+          {everywhereBlocked !== null ? (
+            <p className="text-sm text-muted-foreground">{everywhereBlocked}</p>
+          ) : null}
         </div>
       </DialogPanel>
       <DialogFooter>
@@ -107,13 +192,11 @@ function RenameEnvironmentForm({
 export function RenameEnvironmentDialog({
   open,
   onOpenChange,
-  environmentId,
-  label,
+  target,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
+  readonly target: RenameEnvironmentTarget;
 }) {
   const openingRef = useRef(0);
   const handleOpenChange = (nextOpen: boolean) => {
@@ -125,8 +208,7 @@ export function RenameEnvironmentDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogPopup className="max-w-md">
         <RenameEnvironmentForm
-          environmentId={environmentId}
-          label={label}
+          target={target}
           onSaveStart={() => {
             const opening = openingRef.current;
             return () => {

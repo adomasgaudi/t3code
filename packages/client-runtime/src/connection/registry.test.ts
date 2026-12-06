@@ -1747,15 +1747,63 @@ describe("EnvironmentRegistry routes", () => {
 
         const error = yield* registry.setLabel(environmentId, "   ").pipe(Effect.flip);
         expect(error._tag).toBe("ConnectionBlockedError");
-        const relayError = yield* registry
-          .setLabel(SECOND_RELAY_TARGET.environmentId, "Studio")
-          .pipe(Effect.flip);
-        expect(relayError._tag).toBe("ConnectionBlockedError");
+        // A nickname on a T3 Connect environment survives T3 Connect sending the server's name.
+        yield* registry.setLabel(SECOND_RELAY_TARGET.environmentId, "Studio");
+        yield* registry.register(new RelayConnectionRegistration({ target: SECOND_RELAY_TARGET }));
         expect(
           routesOf(yield* Ref.get(harness.storedTargets), SECOND_RELAY_TARGET.environmentId).map(
             (target) => target.label,
           ),
-        ).toEqual([SECOND_RELAY_TARGET.label]);
+        ).toEqual(["Studio"]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("a live server rename updates the label without reconnecting; a nickname stays", () =>
+    Effect.gen(function* () {
+      const environmentId = LAN_TARGET.environmentId;
+      const named = (label: string) =>
+        ({
+          version: 1,
+          type: "snapshot",
+          config: { environment: { label } } as unknown as ServerConfig,
+        }) satisfies ServerConfigStreamEvent;
+      const config = yield* SubscriptionRef.make<ServerConfigStreamEvent>(named(LAN_TARGET.label));
+      const harness = yield* makeHarness(
+        [LAN_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+        { configEvents: SubscriptionRef.changes(config) },
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const reported = (serverLabel: string) =>
+          SubscriptionRef.changes(registry.entries).pipe(
+            Stream.map((entries) => entries.get(environmentId)?.target),
+            Stream.filter((target) => target?.serverLabel === serverLabel),
+            Stream.runHead,
+            Effect.timeout("1 second"),
+            Effect.map(Option.getOrUndefined),
+          );
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+        expect((yield* reported(LAN_TARGET.label))?.label).toBe(LAN_TARGET.label);
+
+        yield* SubscriptionRef.set(config, named("Big Box"));
+        expect((yield* reported("Big Box"))?.label).toBe("Big Box");
+        expect(
+          routesOf(yield* Ref.get(harness.storedTargets), environmentId).map(
+            (target) => target.label,
+          ),
+        ).toEqual(["Big Box"]);
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+
+        yield* registry.setLabel(environmentId, "Desk");
+        yield* SubscriptionRef.set(config, named("Bigger Box"));
+        expect((yield* reported("Bigger Box"))?.label).toBe("Desk");
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );

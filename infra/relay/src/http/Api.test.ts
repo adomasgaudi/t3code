@@ -398,6 +398,7 @@ function layerRelayUnlinkTest(input?: {
         updateLiveActivityPreference: () =>
           Effect.die("unexpected Live Activity preference update"),
         setHoldWebhooksWhileOffline: () => Effect.die("unused setHoldWebhooksWhileOffline"),
+        setEnvironmentLabel: () => Effect.void,
         revokeForUser: input?.revokeForUser ?? (() => Effect.succeed(false)),
       }),
     ),

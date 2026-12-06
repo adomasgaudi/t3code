@@ -25,6 +25,7 @@ import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -196,7 +197,8 @@ export const make = Effect.gen(function* () {
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
-  const label = yield* resolveServerEnvironmentLabel({ cwdBaseName });
+  const machineLabel = yield* resolveServerEnvironmentLabel({ cwdBaseName });
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const machine = yield* detectServerEnvironmentMachineKind();
   const launcher = yield* resolveServiceLauncherMode();
   const serverSelfUpdate = resolveServerSelfUpdateCapability({
@@ -211,9 +213,8 @@ export const make = Effect.gen(function* () {
     serverConfig.desktopTelemetryControlFd !== undefined;
 
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
-  const descriptor: ExecutionEnvironmentDescriptor = {
+  const descriptor: Omit<ExecutionEnvironmentDescriptor, "label"> = {
     environmentId,
-    label,
     platform: {
       os: platformOs(hostPlatform),
       arch: platformArch(hostArchitecture),
@@ -281,6 +282,7 @@ export const make = Effect.gen(function* () {
       ...(hostPlatform === "win32" ? {} : { localServerStop: true }),
       previewTunnelSetting: true,
       environmentIcon: true,
+      environmentName: true,
       projectCloneTracking: true,
       projectOrganization: true,
       ignoredFileListing: true,
@@ -353,14 +355,30 @@ export const make = Effect.gen(function* () {
     Effect.map(Option.getOrElse(() => lastRuntimeFields)),
   );
 
+  // A settings `environmentName` renames this environment live; empty uses the machine's name.
+  // Settings are cached in memory, but a reload can wait on disk, so a stall keeps the last label.
+  let lastLabel = machineLabel;
+  const label = serverSettings.getSettings.pipe(
+    Effect.map((settings) => {
+      lastLabel = settings.environmentName.trim() || machineLabel;
+      return lastLabel;
+    }),
+    Effect.timeoutOption("1 second"),
+    Effect.map(Option.getOrElse(() => lastLabel)),
+    Effect.orElseSucceed(() => lastLabel),
+  );
+
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
-    getDescriptor: runtimeFields.pipe(
-      Effect.map(({ agentActivityPublishing, alwaysOn }) => ({
-        ...descriptor,
-        ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...descriptor.capabilities, agentActivityPublishing },
-      })),
+    getDescriptor: Effect.all([label, runtimeFields]).pipe(
+      Effect.map(
+        ([label, { agentActivityPublishing, alwaysOn }]): ExecutionEnvironmentDescriptor => ({
+          ...descriptor,
+          label,
+          ...(alwaysOn === undefined ? {} : { alwaysOn }),
+          capabilities: { ...descriptor.capabilities, agentActivityPublishing },
+        }),
+      ),
     ),
   });
 });

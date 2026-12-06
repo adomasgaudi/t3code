@@ -81,6 +81,7 @@ const withService = <A, E>(
         ),
       updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
       setHoldWebhooksWhileOffline: () => Effect.void,
+      setEnvironmentLabel: () => Effect.void,
     }),
     Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {
       get: (input) =>

@@ -145,6 +145,12 @@ export class EnvironmentLinks extends Context.Service<
       readonly environmentPublicKey: string;
       readonly holdWebhooksWhileOffline: boolean;
     }) => Effect.Effect<void, EnvironmentLinkEnvironmentLookupPersistenceError>;
+    /** Proven by the environment's key, like `setHoldWebhooksWhileOffline`. */
+    readonly setEnvironmentLabel: (input: {
+      readonly environmentId: string;
+      readonly environmentPublicKey: string;
+      readonly label: string;
+    }) => Effect.Effect<void, EnvironmentLinkEnvironmentLookupPersistenceError>;
     readonly updateLiveActivityPreference: (input: {
       readonly userId: string;
       readonly environmentId: string;
@@ -470,6 +476,31 @@ const make = Effect.gen(function* () {
           ),
         );
     }),
+
+    setEnvironmentLabel: Effect.fn("relay.environment_links.set_environment_label")(
+      function* (input) {
+        yield* Effect.annotateCurrentSpan({ "relay.environment_id": input.environmentId });
+        yield* db
+          .update(relayEnvironmentLinks)
+          .set({ environmentLabel: input.label })
+          .where(
+            and(
+              eq(relayEnvironmentLinks.environmentId, input.environmentId),
+              eq(relayEnvironmentLinks.environmentPublicKey, input.environmentPublicKey),
+              isNull(relayEnvironmentLinks.revokedAt),
+            ),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new EnvironmentLinkEnvironmentLookupPersistenceError({
+                  environmentId: input.environmentId,
+                  cause,
+                }),
+            ),
+          );
+      },
+    ),
 
     updateLiveActivityPreference: Effect.fn(
       "relay.environment_links.update_live_activity_preference",

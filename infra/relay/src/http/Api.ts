@@ -1435,6 +1435,20 @@ export const layerServerApi = HttpApiBuilder.group(
         }, mapRelayCommonApiErrors("not_authorized")),
       )
       .handle(
+        "updateEnvironmentLabel",
+        Effect.fn("relay.api.server.updateEnvironmentLabel")(function* ({ params, payload }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          const principal = yield* RelayEnvironmentPrincipal;
+          const links = yield* EnvironmentLinks.EnvironmentLinks;
+          yield* links.setEnvironmentLabel({
+            environmentId: params.environmentId,
+            environmentPublicKey: principal.environmentPublicKey,
+            label: payload.label,
+          });
+          return { ok: true };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
         "updateLiveActivityPreference",
         Effect.fn("relay.api.server.updateLiveActivityPreference")(function* ({ params, payload }) {
           yield* requireOwnEnvironment(params.environmentId);

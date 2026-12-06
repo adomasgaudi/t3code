@@ -49,13 +49,14 @@ import {
   connectionRouteId,
   connectionRoutes,
   credentialConnectionId,
+  entryWithLabels,
   entryWithRoutes,
   findRouteToSameAddress,
-  hasRelayRoute,
   hasSavedBearerRoute,
+  labelsFollowingServer,
   mergeLearnedRoutes,
   routesAfterRemoving,
-  targetWithLabel,
+  routesWithLabels,
   upsertRoute,
   type ReportedEndpoint,
 } from "./routes.ts";
@@ -160,9 +161,21 @@ export class EnvironmentRegistry extends Context.Service<
       | PlatformEnvironmentRemovalError
       | ConnectionBlockedError
     >;
-    readonly setLabel: (
+    /**
+     * Applies the name a connected server reports for itself, without reconnecting. A saved
+     * nickname stays; a platform environment always shows the server's name.
+     */
+    readonly followServerLabel: (
       environmentId: EnvironmentId,
       label: string,
+    ) => Effect.Effect<
+      Option.Option<ConnectionCatalogEntry>,
+      Persistence.ConnectionPersistenceError
+    >;
+    /** A label that differs from the server's name is a nickname on this device; null clears it. */
+    readonly setLabel: (
+      environmentId: EnvironmentId,
+      label: string | null,
     ) => Effect.Effect<
       void,
       | Persistence.ConnectionPersistenceError
@@ -387,6 +400,7 @@ export const make = Effect.gen(function* () {
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
+            followLabel: (label) => followServerLabel(environmentId, label),
           }).pipe(
             Effect.provideService(Connectivity.Connectivity, connectivity),
             Effect.provideService(ConnectionDriver.ConnectionDriver, driver),
@@ -587,6 +601,8 @@ export const make = Effect.gen(function* () {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
     const incoming: ConnectionRoute = { target: registered.target, profile: registered.profile };
+    // A registration's label is the name the server reported, unless the user typed it.
+    const reported = registered.target.label;
     return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
@@ -599,24 +615,23 @@ export const make = Effect.gen(function* () {
         const previous = (yield* SubscriptionRef.get(entries)).get(environmentId);
         let entry = registered;
         if (previous !== undefined) {
-          // Keep the saved label (a local rename) unless T3 Connect, which owns relay labels, sent it.
-          const route =
-            incoming.target._tag === "RelayConnectionTarget" ||
-            options?.useRegistrationLabel === true
-              ? incoming
-              : { ...incoming, target: targetWithLabel(incoming.target, previous.target.label) };
           const existing = connectionRoutes(previous);
-          const sameAddress = findRouteToSameAddress(existing, route);
+          const sameAddress = findRouteToSameAddress(existing, incoming);
           const routes = existing.filter(
             (existing) =>
               existing !== sameAddress ||
-              connectionRouteId(existing.target) === connectionRouteId(route.target),
+              connectionRouteId(existing.target) === connectionRouteId(incoming.target),
           );
-          const next = withRoutes(previous, upsertRoute(routes, route));
+          const next = withRoutes(previous, upsertRoute(routes, incoming));
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");
           }
-          entry = next.entry;
+          entry = entryWithLabels(
+            next.entry,
+            options?.useRegistrationLabel === true
+              ? { label: reported, serverLabel: previous.target.serverLabel }
+              : labelsFollowingServer(previous, reported),
+          );
         }
         yield* registrations.register(
           registration,
@@ -1065,9 +1080,9 @@ export const make = Effect.gen(function* () {
 
   const setLabel = Effect.fn("EnvironmentRegistry.setLabel")(function* (
     environmentId: EnvironmentId,
-    label: string,
+    label: string | null,
   ) {
-    const trimmed = label.trim();
+    const trimmed = label?.trim() ?? null;
     if (trimmed === "") {
       return yield* new ConnectionBlockedError({
         reason: "configuration",
@@ -1078,21 +1093,53 @@ export const make = Effect.gen(function* () {
       environmentId,
       Effect.gen(function* () {
         const entry = yield* userEntry(environmentId);
-        // T3 Connect owns the label of relay environments and would overwrite a local rename.
-        if (hasRelayRoute(entry)) {
-          return yield* new ConnectionBlockedError({
-            reason: "unsupported",
-            ...translatableDetail(msg("T3 Connect environments cannot be renamed here.")),
-          });
-        }
-        const routes = connectionRoutes(entry);
-        if (routes.every((route) => route.target.label === trimmed)) return;
+        const { label: current, serverLabel } = entry.target;
         // Only targets' labels are read, so profiles keep what the SSH broker last saved.
-        yield* replaceRoutesLocked(
-          entry,
-          routes.map((route) => ({ ...route, target: targetWithLabel(route.target, trimmed) })),
-        );
+        // An entry saved before servers reported names keeps its current label as the server's
+        // name, so a new label reads as a nickname until the server reports its own.
+        const routes = routesWithLabels(connectionRoutes(entry), {
+          label: trimmed ?? serverLabel ?? current,
+          serverLabel: serverLabel ?? current,
+        });
+        if (routes === null) return;
+        yield* replaceRoutesLocked(entry, routes);
       }),
+    );
+  });
+
+  const followServerLabel = Effect.fn("EnvironmentRegistry.followServerLabel")(function* (
+    environmentId: EnvironmentId,
+    reported: string,
+  ) {
+    return yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+        if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
+        const platform = (yield* Ref.get(platformEnvironmentIds)).has(environmentId);
+        const routes = routesWithLabels(
+          connectionRoutes(entry),
+          platform
+            ? { label: reported, serverLabel: entry.target.serverLabel }
+            : { label: labelsFollowingServer(entry, reported).label, serverLabel: reported },
+        );
+        if (routes === null) return Option.none<ConnectionCatalogEntry>();
+        const next = entryWithRoutes(entry, routes);
+        if (!platform) {
+          yield* registrations.setRoutes(environmentId, persistedRoutes(next));
+        }
+        // The live service keeps running: only the labels changed.
+        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+        if (lease !== undefined) {
+          yield* SubscriptionRef.update(serviceScopes, (current) =>
+            new Map(current).set(environmentId, { ...lease, entry: next }),
+          );
+        }
+        yield* SubscriptionRef.update(entries, (current) =>
+          new Map(current).set(environmentId, next),
+        );
+        return Option.some(next);
+      }).pipe(Effect.uninterruptible),
     );
   });
 
@@ -1269,6 +1316,7 @@ export const make = Effect.gen(function* () {
     remove,
     removeRoute,
     reorderRoutes,
+    followServerLabel,
     setLabel,
     removeRelayEnvironments,
     retryNow,

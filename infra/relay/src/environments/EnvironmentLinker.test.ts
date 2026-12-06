@@ -137,6 +137,7 @@ function layerTest(input?: {
           updateLiveActivityPreference: () =>
             Effect.die("unexpected Live Activity preference update"),
           setHoldWebhooksWhileOffline: () => Effect.void,
+          setEnvironmentLabel: () => Effect.void,
           revokeForUser: () => Effect.succeed(false),
         }),
         Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, {

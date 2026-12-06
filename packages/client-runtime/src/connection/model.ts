@@ -7,6 +7,11 @@ import { MarkedText } from "../errors/translatable.ts";
 const ConnectionTargetBase = {
   environmentId: EnvironmentId,
   label: Schema.String,
+  /**
+   * The name the server last reported for itself. While `label` differs from it, `label` is a
+   * nickname set on this device; otherwise `label` follows the server's renames.
+   */
+  serverLabel: Schema.optionalKey(Schema.String),
 };
 
 export class PrimaryConnectionTarget extends Schema.TaggedClass<PrimaryConnectionTarget>()(
