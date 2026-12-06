@@ -10,7 +10,10 @@ import {
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
   deriveThreadPendingBackgroundTasks,
+  resolveProactiveSubagentsOfferRevision,
 } from "./ChatView.logic";
+import { reconcileProjectedSubagent } from "./chat/threadSubagentsPanel.logic";
+import * as DateTime from "effect/DateTime";
 import { resolveThreadErrorBanner } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
@@ -853,5 +856,74 @@ describe("resolveThreadErrorBanner", () => {
     },
   ])("$name", ({ input, expected }) => {
     expect(resolveThreadErrorBanner(input)).toEqual(expected);
+  });
+});
+
+describe("resolveProactiveSubagentsOfferRevision", () => {
+  it("keeps the observed revision on initial load and idle family hydration, and refreshes for a new active key", () => {
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        previousSubagentsKey: undefined,
+        nextSubagentsKey: "agent-1",
+        hasActiveSubagents: true,
+        observedUserActionRevision: 1,
+        currentUserActionRevision: 2,
+      }),
+    ).toBe(1);
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        previousSubagentsKey: "agent-1",
+        nextSubagentsKey: "agent-1,thread:grandchild-1",
+        hasActiveSubagents: false,
+        observedUserActionRevision: 1,
+        currentUserActionRevision: 2,
+      }),
+    ).toBe(1);
+    expect(
+      resolveProactiveSubagentsOfferRevision({
+        previousSubagentsKey: "agent-1",
+        nextSubagentsKey: "agent-1,agent-2",
+        hasActiveSubagents: true,
+        observedUserActionRevision: 1,
+        currentUserActionRevision: 2,
+      }),
+    ).toBe(2);
+  });
+});
+
+describe("reconcileProjectedSubagent", () => {
+  const settledAgent = {
+    id: "agent-1",
+    title: "Metrics Reviewer",
+    model: "gemini-4-neon",
+    status: "completed" as const,
+    progress: null,
+    result: "All metrics verified",
+    error: null,
+    startedAt: "2026-03-29T00:00:01.000Z",
+    completedAt: "2026-03-29T00:00:10.000Z",
+    updatedAt: "2026-03-29T00:00:10.000Z",
+  };
+
+  it("preserves projected result when the same run finishes slightly after agent.completedAt", () => {
+    const reconciled = reconcileProjectedSubagent(settledAgent, {
+      status: "completed",
+      latestRunRequestedAt: DateTime.makeUnsafe("2026-03-29T00:00:00.000Z"),
+      latestRunStartedAt: DateTime.makeUnsafe("2026-03-29T00:00:01.000Z"),
+      latestRunCompletedAt: DateTime.makeUnsafe("2026-03-29T00:00:10.500Z"),
+    });
+    expect(reconciled).toBe(settledAgent);
+  });
+
+  it("reconciles to a follow-up run queued before agent.completedAt that started afterward", () => {
+    const reconciled = reconcileProjectedSubagent(settledAgent, {
+      status: "completed",
+      latestRunRequestedAt: DateTime.makeUnsafe("2026-03-29T00:00:09.000Z"),
+      latestRunStartedAt: DateTime.makeUnsafe("2026-03-29T00:00:12.000Z"),
+      latestRunCompletedAt: DateTime.makeUnsafe("2026-03-29T00:00:20.000Z"),
+    });
+    expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
+    expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
+    expect(reconciled?.result).toBeNull();
   });
 });
