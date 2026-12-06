@@ -1620,6 +1620,11 @@ describe("EnvironmentRegistry routes", () => {
   });
   const lanRegistration = (target = LAN_TARGET, profile = LAN_PROFILE) =>
     new BearerConnectionRegistration({ target, profile, credential: BEARER_CREDENTIAL });
+  // A registration records the name the server reported on every route.
+  const named = (target: BearerConnectionTarget | RelayConnectionTarget) => ({
+    ...target,
+    serverLabel: target.label,
+  });
 
   it.effect("adds a paired LAN route ahead of T3 Connect instead of replacing it", () =>
     Effect.gen(function* () {
@@ -1629,12 +1634,12 @@ describe("EnvironmentRegistry routes", () => {
         yield* registry.register(lanRegistration());
 
         expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
-          LAN_TARGET,
-          RELAY_TARGET,
+          named(LAN_TARGET),
+          named(RELAY_TARGET),
         ]);
         const entry = (yield* SubscriptionRef.get(registry.entries)).get(LAN_TARGET.environmentId);
-        expect(entry?.target).toEqual(LAN_TARGET);
-        expect(entry?.alternateRoutes?.map((route) => route.target)).toEqual([RELAY_TARGET]);
+        expect(entry?.target).toEqual(named(LAN_TARGET));
+        expect(entry?.alternateRoutes?.map((route) => route.target)).toEqual([named(RELAY_TARGET)]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
@@ -1660,8 +1665,8 @@ describe("EnvironmentRegistry routes", () => {
         );
 
         expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
-          repaired,
-          RELAY_TARGET,
+          named(repaired),
+          named(RELAY_TARGET),
         ]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),

@@ -306,6 +306,7 @@ describe("connection onboarding", () => {
           environmentId,
           connectionId: PAIRED_PROFILE.connectionId,
           label: "Old label",
+          serverLabel: "Paired environment",
         }),
       );
     }).pipe(Effect.provide(layerPairingOnboarding())),

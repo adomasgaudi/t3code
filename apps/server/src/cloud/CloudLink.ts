@@ -1739,13 +1739,18 @@ const make = Effect.gen(function* () {
     Stream.mapEffect(() => environment.getDescriptor),
     Stream.map((descriptor) => descriptor.label),
     Stream.changes,
-    Stream.runForEach((label) =>
-      pushEnvironmentLabel(label).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logInfo("Could not send the environment name to T3 Connect.", { cause }),
+    // A newer name replaces a send that is still retrying.
+    Stream.switchMap((label) =>
+      Stream.fromEffect(
+        pushEnvironmentLabel(label).pipe(
+          Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 6 }),
+          Effect.catchCause((cause) =>
+            Effect.logInfo("Could not send the environment name to T3 Connect.", { cause }),
+          ),
         ),
       ),
     ),
+    Stream.runDrain,
     Effect.forkScoped,
   );
 

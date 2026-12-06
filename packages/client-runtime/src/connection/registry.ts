@@ -678,12 +678,22 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           let applied = true;
           const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
+          // The live server name, once followed, outranks the label a refreshed registration
+          // carries, so a credential renewal does not restart the connection over a label.
+          const labelled =
+            previous === undefined ||
+            !(yield* Ref.get(platformEnvironmentIds)).has(target.environmentId)
+              ? registered
+              : entryWithLabels(registered, {
+                  label: previous.target.label,
+                  serverLabel: previous.target.serverLabel,
+                });
           const entry: ConnectionCatalogEntry =
             previous?.unsupportedReason !== undefined &&
             pullRequestRoutingConnectionKey(previous) ===
               pullRequestRoutingConnectionKey(registered)
-              ? { ...registered, ...unsupportedState(previous) }
-              : registered;
+              ? { ...labelled, ...unsupportedState(previous) }
+              : labelled;
           const persisted = (yield* Ref.get(persistedEnvironmentIds)).has(target.environmentId);
           if (
             persisted ||
@@ -1121,7 +1131,7 @@ export const make = Effect.gen(function* () {
           connectionRoutes(entry),
           platform
             ? { label: reported, serverLabel: entry.target.serverLabel }
-            : { label: labelsFollowingServer(entry, reported).label, serverLabel: reported },
+            : labelsFollowingServer(entry, reported),
         );
         if (routes === null) return Option.none<ConnectionCatalogEntry>();
         const next = entryWithRoutes(entry, routes);

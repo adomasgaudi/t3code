@@ -140,6 +140,7 @@ export const preparePairingRegistration = Effect.fn(
     target: new BearerConnectionTarget({
       environmentId: descriptor.environmentId,
       label: descriptor.label,
+      serverLabel: descriptor.label,
       connectionId,
     }),
     profile: new BearerConnectionProfile({

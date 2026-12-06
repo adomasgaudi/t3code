@@ -63,10 +63,13 @@ function RenameEnvironmentForm({
         : !canWriteSettings
           ? gt`Your session on this environment cannot change its settings.`
           : null;
+  // All devices starts from the server's name, so an unchanged save never publishes a nickname.
+  const initialLabel = (scope: RenameScope) =>
+    scope === "everywhere" ? (serverLabel ?? target.label) : target.label;
   const [scope, setScope] = useState<RenameScope>(
     everywhereBlocked === null || !allowNickname ? "everywhere" : "device",
   );
-  const [label, setLabel] = useState(target.label);
+  const [label, setLabel] = useState(() => initialLabel(scope));
   const [saving, setSaving] = useState(false);
   const setEnvironmentLabel = useAtomCommand(environmentCatalog.setLabel);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
@@ -75,6 +78,7 @@ function RenameEnvironmentForm({
   const canSave =
     !saving &&
     trimmed.length <= ENVIRONMENT_NAME_MAX_LENGTH &&
+    trimmed !== initialLabel(scope) &&
     (scope === "everywhere" ? everywhereBlocked === null : trimmed !== "" || hasNickname);
 
   const failed = (description: string) =>
@@ -158,7 +162,11 @@ function RenameEnvironmentForm({
           {allowNickname ? (
             <RadioGroup
               value={scope}
-              onValueChange={(value) => setScope(value as RenameScope)}
+              onValueChange={(value) => {
+                const next = value as RenameScope;
+                if (label === initialLabel(scope)) setLabel(initialLabel(next));
+                setScope(next);
+              }}
               aria-label={gt`Where the name applies`}
               disabled={saving}
             >

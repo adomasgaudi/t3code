@@ -120,9 +120,14 @@ describe("learned routes", () => {
   const profileOf = (route: ConnectionRoute) => Option.getOrThrow(route.profile);
 
   it("learns a LAN address over T3 Connect, ahead of it, using the T3 Connect credential", () => {
+    const named = new RelayConnectionTarget({
+      environmentId: ENVIRONMENT_ID,
+      label: "Desk",
+      serverLabel: "Big Box",
+    });
     const routes = mergeLearnedRoutes({
-      entry: relayOnly,
-      activeRoute: RELAY,
+      entry: { ...relayOnly, target: named },
+      activeRoute: { ...RELAY, target: named },
       reported: [{ httpBaseUrl: "http://192.168.1.10:3773/" }],
       allowInsecure: true,
     });
@@ -132,6 +137,8 @@ describe("learned routes", () => {
       authorization: "t3-connect",
       wsBaseUrl: "ws://192.168.1.10:3773/",
     });
+    // The learned route comes first, so it must keep the nickname and the server's name.
+    expect(routes![0]!.target).toMatchObject({ label: "Desk", serverLabel: "Big Box" });
   });
 
   it("replaces a learned LAN address when the server reports a new one", () => {

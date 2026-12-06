@@ -110,11 +110,8 @@ export function labelsFollowingServer(
   }
   // Saved before servers reported names. T3 Connect then set the label of every environment it
   // reached and blocked local renames, so only a label on a direct-only environment can be a
-  // nickname. The registry records `serverLabel` once the server reports its name live.
-  return {
-    label: hasRelayRoute(entry) || label === reported ? reported : label,
-    serverLabel: undefined,
-  };
+  // nickname.
+  return { label: hasRelayRoute(entry) ? reported : label, serverLabel: reported };
 }
 
 export function entryWithLabels(
@@ -396,6 +393,9 @@ export function mergeLearnedRoutes(input: {
       target: new BearerConnectionTarget({
         environmentId: entry.target.environmentId,
         label: entry.target.label,
+        ...(entry.target.serverLabel === undefined
+          ? {}
+          : { serverLabel: entry.target.serverLabel }),
         connectionId,
       }),
       profile: Option.some(
