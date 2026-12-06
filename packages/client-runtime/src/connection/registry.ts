@@ -50,6 +50,7 @@ import {
   connectionRoutes,
   credentialConnectionId,
   entryWithLabels,
+  hasRelayRoute,
   entryWithRoutes,
   findRouteToSameAddress,
   hasSavedBearerRoute,
@@ -297,6 +298,24 @@ export const make = Effect.gen(function* () {
       }),
       { concurrency: "unbounded" },
     ),
+  );
+  // A direct-only entry saved before servers reported names cannot tell its default label from a
+  // nickname, but the config this device cached names the server as it was then. Read once at
+  // startup, before a live config can overwrite the cache; the first live name is then saved.
+  const cachedServerLabels = new Map(
+    yield* Effect.forEach(
+      [...initialEntries.values()].filter(
+        (entry) => entry.target.serverLabel === undefined && !hasRelayRoute(entry),
+      ),
+      (entry) =>
+        cache.loadServerConfig(entry.target.environmentId).pipe(
+          Effect.map(
+            Option.map((config) => [entry.target.environmentId, config.environment.label] as const),
+          ),
+          Effect.orElseSucceed(() => Option.none()),
+        ),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.map((loaded) => loaded.flatMap(Option.toArray))),
   );
   const entries =
     yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(initialEntries);
@@ -630,7 +649,7 @@ export const make = Effect.gen(function* () {
             next.entry,
             options?.useRegistrationLabel === true
               ? { label: reported, serverLabel: previous.target.serverLabel }
-              : labelsFollowingServer(previous, reported),
+              : labelsFollowingServer(previous, reported, cachedServerLabels.get(environmentId)),
           );
         }
         yield* registrations.register(
@@ -1131,7 +1150,7 @@ export const make = Effect.gen(function* () {
           connectionRoutes(entry),
           platform
             ? { label: reported, serverLabel: entry.target.serverLabel }
-            : labelsFollowingServer(entry, reported),
+            : labelsFollowingServer(entry, reported, cachedServerLabels.get(environmentId)),
         );
         if (routes === null) return Option.none<ConnectionCatalogEntry>();
         const next = entryWithRoutes(entry, routes);

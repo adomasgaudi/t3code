@@ -61,7 +61,9 @@ describe("SSH route onboarding", () => {
               }),
             ),
         }),
-        Layer.mock(Persistence.EnvironmentCacheStore)({}),
+        Layer.mock(Persistence.EnvironmentCacheStore)({
+          loadServerConfig: () => Effect.succeedNone,
+        }),
         Layer.mock(ConnectionProfileStore.ConnectionProfileStore)({
           get: () => Effect.succeedSome(profile),
         }),

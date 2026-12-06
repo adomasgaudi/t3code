@@ -1743,7 +1743,14 @@ const make = Effect.gen(function* () {
     Stream.switchMap((label) =>
       Stream.fromEffect(
         pushEnvironmentLabel(label).pipe(
-          Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 6 }),
+          // Until T3 Connect answers: an outage must not leave it showing the old name.
+          Effect.retry({
+            schedule: Schedule.exponential("2 seconds").pipe(
+              Schedule.modifyDelay(({ duration }) =>
+                Effect.succeed(Duration.min(duration, Duration.minutes(5))),
+              ),
+            ),
+          }),
           Effect.catchCause((cause) =>
             Effect.logInfo("Could not send the environment name to T3 Connect.", { cause }),
           ),

@@ -103,15 +103,18 @@ export interface EnvironmentLabels {
 export function labelsFollowingServer(
   entry: ConnectionCatalogEntry,
   reported: string,
+  /** For an entry saved before servers reported names: the name this device last cached. */
+  cachedServerLabel?: string,
 ): EnvironmentLabels {
   const { label, serverLabel } = entry.target;
-  if (serverLabel !== undefined) {
-    return { label: label === serverLabel ? reported : label, serverLabel: reported };
-  }
   // Saved before servers reported names. T3 Connect then set the label of every environment it
   // reached and blocked local renames, so only a label on a direct-only environment can be a
-  // nickname.
-  return { label: hasRelayRoute(entry) ? reported : label, serverLabel: reported };
+  // nickname, and only one that differs from the server's name when this device last saw it.
+  const follows =
+    serverLabel === undefined
+      ? hasRelayRoute(entry) || label === cachedServerLabel
+      : label === serverLabel;
+  return { label: follows ? reported : label, serverLabel: reported };
 }
 
 export function entryWithLabels(

@@ -69,7 +69,9 @@ function RenameEnvironmentForm({
   const [scope, setScope] = useState<RenameScope>(
     everywhereBlocked === null || !allowNickname ? "everywhere" : "device",
   );
-  const [label, setLabel] = useState(() => initialLabel(scope));
+  // Follows the live name until edited, so a rename from another device is not undone here.
+  const [draft, setDraft] = useState<string | null>(null);
+  const label = draft ?? initialLabel(scope);
   const [saving, setSaving] = useState(false);
   const setEnvironmentLabel = useAtomCommand(environmentCatalog.setLabel);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
@@ -148,7 +150,7 @@ function RenameEnvironmentForm({
             <Input
               id="environment-label"
               value={label}
-              onChange={(event) => setLabel(event.target.value)}
+              onChange={(event) => setDraft(event.target.value)}
               placeholder={
                 scope === "everywhere"
                   ? gt`Machine name`
@@ -162,11 +164,7 @@ function RenameEnvironmentForm({
           {allowNickname ? (
             <RadioGroup
               value={scope}
-              onValueChange={(value) => {
-                const next = value as RenameScope;
-                if (label === initialLabel(scope)) setLabel(initialLabel(next));
-                setScope(next);
-              }}
+              onValueChange={(value) => setScope(value as RenameScope)}
               aria-label={gt`Where the name applies`}
               disabled={saving}
             >

@@ -164,6 +164,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     readonly initialDisabled?: ReadonlyArray<EnvironmentId>;
     readonly directEndpoints?: ServerConfig["directEndpoints"];
     readonly configEvents?: Stream.Stream<ServerConfigStreamEvent>;
+    readonly cachedServerConfig?: ServerConfig;
     readonly beforeProfilePut?: Effect.Effect<void, ConnectionTransientError>;
     readonly beforeSetRoutes?: Effect.Effect<void>;
   },
@@ -292,7 +293,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     loadThread: (_environmentId, _threadId) => Effect.succeedNone,
     saveThread: (_environmentId, _thread) => Effect.void,
     removeThread: (_environmentId, _threadId) => Effect.void,
-    loadServerConfig: () => Effect.succeedNone,
+    loadServerConfig: () => Effect.succeed(Option.fromUndefinedOr(options?.cachedServerConfig)),
     saveServerConfig: () => Effect.void,
     loadVcsRefs: () => Effect.succeedNone,
     saveVcsRefs: () => Effect.void,
@@ -1764,7 +1765,7 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
-  it.effect("a live server rename updates the label without reconnecting; a nickname stays", () =>
+  it.effect("a server rename updates the label without reconnecting; a nickname stays", () =>
     Effect.gen(function* () {
       const environmentId = LAN_TARGET.environmentId;
       const named = (label: string) =>
@@ -1773,12 +1774,17 @@ describe("EnvironmentRegistry routes", () => {
           type: "snapshot",
           config: { environment: { label } } as unknown as ServerConfig,
         }) satisfies ServerConfigStreamEvent;
-      const config = yield* SubscriptionRef.make<ServerConfigStreamEvent>(named(LAN_TARGET.label));
+      // Saved before servers reported names, and renamed on the host before this device connects:
+      // the cached config shows the saved label was the server's name, not a nickname.
+      const config = yield* SubscriptionRef.make<ServerConfigStreamEvent>(named("Box"));
       const harness = yield* makeHarness(
         [LAN_TARGET],
         [LAN_PROFILE],
         [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
-        { configEvents: SubscriptionRef.changes(config) },
+        {
+          configEvents: SubscriptionRef.changes(config),
+          cachedServerConfig: named(LAN_TARGET.label).config,
+        },
       );
       yield* Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -1795,7 +1801,7 @@ describe("EnvironmentRegistry routes", () => {
           environmentId,
           (state) => state.phase === "connected",
         );
-        expect((yield* reported(LAN_TARGET.label))?.label).toBe(LAN_TARGET.label);
+        expect((yield* reported("Box"))?.label).toBe("Box");
 
         yield* SubscriptionRef.set(config, named("Big Box"));
         expect((yield* reported("Big Box"))?.label).toBe("Big Box");
