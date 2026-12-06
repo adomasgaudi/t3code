@@ -150,7 +150,9 @@ function RenameEnvironmentForm({
             <Input
               id="environment-label"
               value={label}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) =>
+                setDraft(event.target.value === initialLabel(scope) ? null : event.target.value)
+              }
               placeholder={
                 scope === "everywhere"
                   ? gt`Machine name`
