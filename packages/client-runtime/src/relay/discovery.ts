@@ -345,9 +345,13 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
         return;
       }
       const known = (yield* SubscriptionRef.get(state)).environments;
+      // A renamed environment counts as a change, so the list shows its new name.
       if (
         listed.length === known.size &&
-        listed.every((environment) => known.has(environment.environmentId))
+        listed.every(
+          (environment) =>
+            known.get(environment.environmentId)?.environment.label === environment.label,
+        )
       ) {
         return;
       }

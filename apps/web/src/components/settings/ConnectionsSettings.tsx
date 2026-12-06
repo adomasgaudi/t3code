@@ -284,7 +284,9 @@ function ConnectionsSettingsContent({
   });
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const accessEnvironment = useEnvironment(accessEnvironmentId);
-  const [renameOpen, setRenameOpen] = useState(false);
+  // Pinned when the dialog opens, so a change of selection never renames another server.
+  const [renameEnvironmentId, setRenameEnvironmentId] = useState<EnvironmentId | null>(null);
+  const renameEnvironment = useEnvironment(renameEnvironmentId);
   // Desktop network, Tailscale, and WSL controls change the backend this app spawned.
   const isPrimaryAccess =
     accessEnvironmentId !== null && accessEnvironmentId === primaryEnvironmentId;
@@ -1276,15 +1278,19 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   );
 
   const accessServerConfig = accessEnvironment?.serverConfig ?? null;
-  const renameDialog = accessEnvironment ? (
+  const renameDialog = renameEnvironment ? (
     <RenameEnvironmentDialog
-      open={renameOpen}
-      onOpenChange={setRenameOpen}
+      open
+      onOpenChange={(open) => {
+        if (!open) setRenameEnvironmentId(null);
+      }}
       target={{
-        environmentId: accessEnvironment.environmentId,
-        label: accessEnvironment.label,
+        environmentId: renameEnvironment.environmentId,
+        label: renameEnvironment.label,
         serverConfig:
-          accessEnvironment.connection.phase === "connected" ? accessServerConfig : null,
+          renameEnvironment.connection.phase === "connected"
+            ? renameEnvironment.serverConfig
+            : null,
       }}
     />
   ) : null;
@@ -1335,7 +1341,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       environmentId={accessEnvironmentId}
                       serverConfig={accessServerConfig}
                     />
-                    <MenuItem onClick={() => setRenameOpen(true)}>
+                    <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
                       <PencilIcon />
                       <T>Rename…</T>
                     </MenuItem>
