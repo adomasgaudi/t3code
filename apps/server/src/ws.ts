@@ -101,6 +101,7 @@ import {
   type RelayClientInstallProgressEvent,
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
+  type ServerDirectEndpoint,
   type ServerLifecycleStreamEvent,
   type ServerProvider,
   compactProviderModelCapabilities,
@@ -445,6 +446,24 @@ const withLateConfigDiscovery = <E, R>(
     ),
   );
 };
+
+// Preserve fresher bound LAN endpoints from `loadServerConfig` when an earlier
+// `directEndpoints.resolve()` finished first, while retaining its discovered Tailscale Serve URL.
+function mergeInitialDirectEndpoints(
+  fresherAvailable: ReadonlyArray<ServerDirectEndpoint>,
+  earlierResolved: ReadonlyArray<ServerDirectEndpoint>,
+): ReadonlyArray<ServerDirectEndpoint> {
+  const seen = new Set(fresherAvailable.map((endpoint) => endpoint.httpBaseUrl));
+  return [
+    ...fresherAvailable,
+    ...earlierResolved.filter(
+      (endpoint) =>
+        endpoint.kind === "tailnet" &&
+        endpoint.httpBaseUrl.startsWith("https://") &&
+        !seen.has(endpoint.httpBaseUrl),
+    ),
+  ];
+}
 
 // Discoveries run side by side so the slowest one, not their sum, bounds the
 // server config snapshot. Each degrades on timeout rather than failing it.
@@ -2013,6 +2032,7 @@ export const layerWsRpc = (
         readonly omitKeybindings?: boolean;
         readonly catalogsPerCwd?: ReadonlySet<string>;
         readonly catalogDigests?: boolean;
+        readonly directEndpoints?: Effect.Effect<ReadonlyArray<ServerDirectEndpoint>>;
       }) {
         const {
           keybindingsConfig,
@@ -2058,9 +2078,11 @@ export const layerWsRpc = (
           remoteOpenTargets: options.deferOpenDiscovery
             ? Effect.succeed([])
             : remoteOpenTargets.resolveTargets(),
-          directEndpoints: options.deferOpenDiscovery
-            ? directEndpoints.resolveAvailable()
-            : directEndpoints.resolve(),
+          directEndpoints:
+            options.directEndpoints ??
+            (options.deferOpenDiscovery
+              ? directEndpoints.resolveAvailable()
+              : directEndpoints.resolve()),
         });
 
         return {
@@ -3846,10 +3868,18 @@ export const layerWsRpc = (
               const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
                 startImmediately: true,
               });
+              let directSeq = 0;
+              let directResolvedAt = 0;
+              let configDirectResolvedAt = 0;
               const directResult = yield* Effect.forkScoped(
-                directEndpoints
-                  .resolve()
-                  .pipe(Effect.catchCause(() => directEndpoints.resolveAvailable())),
+                directEndpoints.resolve().pipe(
+                  Effect.catchCause(() => directEndpoints.resolveAvailable()),
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      directResolvedAt = ++directSeq;
+                    }),
+                  ),
+                ),
                 { startImmediately: true },
               );
               const editorResult = yield* externalLauncher.resolveAvailableEditors().pipe(
@@ -3865,6 +3895,13 @@ export const layerWsRpc = (
                 omitKeybindings: input.omitKeybindings === true,
                 catalogsPerCwd: yield* currentCatalogsPerCwd,
                 catalogDigests,
+                directEndpoints: directEndpoints.resolveAvailable().pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      configDirectResolvedAt = ++directSeq;
+                    }),
+                  ),
+                ),
               });
               const keybindingsUpdates = keybindingsChanges.pipe(
                 Stream.map((event) => ({
@@ -3976,13 +4013,21 @@ export const layerWsRpc = (
               const editors = editorResult.pollUnsafe();
               const remoteResult = remoteTargets.pollUnsafe();
               const direct = directResult.pollUnsafe();
+              const initialDirectEndpoints =
+                direct?._tag === "Success"
+                  ? directResolvedAt >= configDirectResolvedAt
+                    ? direct.value
+                    : mergeInitialDirectEndpoints(config.directEndpoints ?? [], direct.value)
+                  : config.directEndpoints;
               const initialConfig = {
                 ...config,
                 ...(editors?._tag === "Success" ? editors.value : {}),
                 ...(remoteResult?._tag === "Success"
                   ? { remoteOpenTargets: remoteResult.value }
                   : {}),
-                ...(direct?._tag === "Success" ? { directEndpoints: direct.value } : {}),
+                ...(initialDirectEndpoints === undefined
+                  ? {}
+                  : { directEndpoints: initialDirectEndpoints }),
               };
               const updates = withLateConfigDiscovery(
                 initialConfig,
@@ -3994,7 +4039,12 @@ export const layerWsRpc = (
                     externalLauncher.resolveSettledFileManagerRevealKind(),
                 },
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
-                { resolve: () => Fiber.join(directResult) },
+                {
+                  resolve: () =>
+                    direct !== undefined
+                      ? Effect.succeed(initialConfig.directEndpoints ?? [])
+                      : Fiber.join(directResult),
+                },
               );
               const events = Stream.concat(
                 rpcInitialItems([
